@@ -25,7 +25,8 @@ def fetch_SMILES(
         id:str) ->str:
     
     temp = data[data["ADCdb.Payload.ID"]==id]
-    SMILES = data["ADCdb.Payload.Isomeric.SMILES"].values[0]
+    
+    SMILES = temp["ADCdb.Payload.Isomeric.SMILES"].values[0]
     return SMILES
 
     
@@ -66,14 +67,15 @@ embedder = ADC_Embedder(join_ab_sequences=True)
 ab_results = defaultdict(list)
 pl_results = defaultdict(list)
 
-for idx, row in tqdm.tqdm(metadata.iterrows(),total= metadata.shape[0]):
+for idx, row in (pbar:= tqdm.tqdm(metadata.iterrows(),total= metadata.shape[0])):
     adc_id = row["ADCdb.ADC.ID"]
     ab_id = row["ADCdb.Antibody.ID"]
     payload_id = row["ADCdb.Payload.ID"]
+    pbar.set_description(f"Working on Payload {payload_id}")
     
     heavy_chain, light_chain = fetch_antibody_sequences(antibody_data,ab_id)
     smiles = fetch_SMILES(payload_data, payload_id)
-    
+    # print(smiles)
     missing_values = [isinstance(x,float) for x in [heavy_chain,light_chain,smiles]]
     if any(missing_values):
         continue
@@ -83,6 +85,7 @@ for idx, row in tqdm.tqdm(metadata.iterrows(),total= metadata.shape[0]):
     pl_emb = list(pl_emb)
     ab_results['ADCdb.ADC.ID'].append(adc_id)
     ab_results['ADCdb.Antibody.ID'].append(ab_id)
+    # print(pl_emb)
     for j in range(len(ab_emb)):
         ab_results[f"Emb-{j+1}"].append(ab_emb[j])
     
@@ -100,4 +103,10 @@ pl_results = pd.DataFrame(pl_results)
 ab_results.to_csv(dirs.RESULTS / "antibody_embeddings.csv")
 pl_results.to_csv(dirs.RESULTS / "payload_embeddings.csv")
 
-
+_ab = ab_results.drop( labels = ['ADCdb.Antibody.ID'], axis=1)
+_pl = pl_results.drop(labels = ['ADCdb.Payload.ID'],axis=1)
+joint_embeddings = _ab.merge(_pl,on='ADCdb.ADC.ID')
+colnames = [c for c in joint_embeddings.columns if c!="ADCdb.ADC.ID"]
+colnames = [f"Emb-{j+1}" for j in range(len(colnames))]
+joint_embeddings.columns = ["ADCdb.ADC.ID"]+colnames
+joint_embeddings.to_csv(dirs.RESULTS / "joint_embeddings.csv")
